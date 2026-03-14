@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.env
+
+# Media (Large files)
+*.mp4
+*.avi
+*.mkv
+*.mov
+
+# UnityCapture build artifacts (if any)
+UnityCapture-master/UnityCapture-master/Source/*/bin/
+UnityCapture-master/UnityCapture-master/Source/*/obj/
+
+# IDE
+.vscode/
+.idea/
+*.swp

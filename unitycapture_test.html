@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>UnityCapture Camera Test</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --text: #e5e7eb;
+      --muted: #94a3b8;
+      --accent: #22c55e;
+      --warn: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Segoe UI, Arial, sans-serif;
+      background: radial-gradient(circle at top, #1e293b, var(--bg));
+      color: var(--text);
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+    .card {
+      width: min(980px, 100%);
+      background: var(--panel);
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 16px;
+    }
+    h1 { margin: 0 0 12px; font-size: 22px; }
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 120px 120px 120px auto auto;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    select, input, button {
+      width: 100%;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0b1220;
+      color: var(--text);
+    }
+    button {
+      cursor: pointer;
+      border-color: #15803d;
+      background: #14532d;
+    }
+    button.stop {
+      border-color: #991b1b;
+      background: #7f1d1d;
+    }
+    .status { margin: 8px 0 12px; color: var(--muted); min-height: 22px; }
+    .ok { color: var(--accent); }
+    .err { color: var(--warn); }
+    video {
+      width: 100%;
+      background: #000;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      aspect-ratio: 16 / 9;
+    }
+    .hint { margin-top: 10px; color: var(--muted); font-size: 14px; }
+    @media (max-width: 900px) {
+      .controls { grid-template-columns: 1fr 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>UnityCapture Local Test</h1>
+
+    <div class="controls">
+      <select id="cameraSelect"></select>
+      <input id="w" type="number" min="160" step="1" value="1280" />
+      <input id="h" type="number" min="120" step="1" value="720" />
+      <input id="fps" type="number" min="1" max="120" step="1" value="30" />
+      <button id="startBtn">Start</button>
+      <button id="stopBtn" class="stop">Stop</button>
+    </div>
+
+    <div id="status" class="status">Click Start after allowing camera permission.</div>
+    <video id="preview" autoplay playsinline muted></video>
+    <div class="hint">
+      Tip: start your Python sender first, then pick <b>Unity Video Capture</b> here.
+    </div>
+  </div>
+
+  <script>
+    const cameraSelect = document.getElementById("cameraSelect");
+    const statusEl = document.getElementById("status");
+    const preview = document.getElementById("preview");
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const widthEl = document.getElementById("w");
+    const heightEl = document.getElementById("h");
+    const fpsEl = document.getElementById("fps");
+    let stream = null;
+
+    function setStatus(text, isError = false, isOk = false) {
+      statusEl.textContent = text;
+      statusEl.className = "status" + (isError ? " err" : isOk ? " ok" : "");
+    }
+
+    async function listCameras() {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cameras = devices.filter(d => d.kind === "videoinput");
+      cameraSelect.innerHTML = "";
+
+      if (!cameras.length) {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = "No cameras found";
+        cameraSelect.appendChild(opt);
+        return;
+      }
+
+      cameras.forEach((cam, i) => {
+        const opt = document.createElement("option");
+        opt.value = cam.deviceId;
+        opt.textContent = cam.label || `Camera ${i + 1}`;
+        cameraSelect.appendChild(opt);
+      });
+
+      const preferred = cameras.find(c => /unity video capture/i.test(c.label));
+      if (preferred) cameraSelect.value = preferred.deviceId;
+    }
+
+    function stopStream() {
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      preview.srcObject = null;
+      setStatus("Stopped.");
+    }
+
+    async function startStream() {
+      try {
+        stopStream();
+        const width = parseInt(widthEl.value, 10) || 1280;
+        const height = parseInt(heightEl.value, 10) || 720;
+        const fps = parseInt(fpsEl.value, 10) || 30;
+
+        const constraints = {
+          video: {
+            deviceId: cameraSelect.value ? { exact: cameraSelect.value } : undefined,
+            width: { ideal: width },
+            height: { ideal: height },
+            frameRate: { ideal: fps }
+          },
+          audio: false
+        };
+
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        preview.srcObject = stream;
+        await preview.play();
+
+        const track = stream.getVideoTracks()[0];
+        const s = track.getSettings();
+        setStatus(
+          `OK: ${track.label} | ${s.width || "?"}x${s.height || "?"} @ ${s.frameRate || "?"} fps`,
+          false,
+          true
+        );
+      } catch (err) {
+        setStatus(`Error: ${err.name}: ${err.message}`, true, false);
+      }
+    }
+
+    startBtn.addEventListener("click", startStream);
+    stopBtn.addEventListener("click", stopStream);
+
+    (async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setStatus("Error: Browser does not support getUserMedia.", true);
+        return;
+      }
+      try {
+        await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      } catch (_) {
+        // Permission may be denied now; list still attempted.
+      }
+      await listCameras();
+      navigator.mediaDevices.addEventListener("devicechange", listCameras);
+      setStatus("Ready. Select Unity Video Capture and click Start.");
+    })();
+  </script>
+</body>
+</html>
